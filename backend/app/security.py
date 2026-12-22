@@ -73,7 +73,7 @@ def _encode(payload: dict, lifetime: timedelta) -> str:
 
 def create_access_token(user: User) -> str:
     return _encode(
-        {"sub": str(user.id), "type": "access", "adm": user.is_admin},
+        {"sub": str(user.id), "type": "access", "adm": user.is_admin, "ver": user.token_version},
         timedelta(minutes=settings.access_token_minutes),
     )
 
@@ -154,7 +154,10 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if not token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Требуется авторизация")
     payload = decode_token(token, "access")
-    return _active_user(db, int(payload["sub"]))
+    user = _active_user(db, int(payload["sub"]))
+    if payload.get("ver") != user.token_version:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Сессия истекла")
+    return user
 
 
 def get_media_user(request: Request, db: Session = Depends(get_db)) -> User:

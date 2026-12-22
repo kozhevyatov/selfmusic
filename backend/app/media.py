@@ -109,7 +109,9 @@ def _original_cover(db: Session, album: Album) -> bytes | None:
         elif kind == "embed":
             track = db.get(Track, int(ref))
             if track:
-                return embedded_cover((root / track.path).resolve())
+                path = (root / track.path).resolve()
+                if root in path.parents and path.is_file():
+                    return embedded_cover(path)
     except ValueError:
         return None
     except OSError as exc:

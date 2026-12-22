@@ -5,10 +5,13 @@
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
+import socket
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from datetime import datetime, timezone
@@ -109,11 +112,25 @@ class AppUrlIn(BaseModel):
     version: str = Field(default="", max_length=32)
 
 
+def _check_public_url(url: str) -> None:
+    parsed = urllib.parse.urlsplit(url)
+    host = parsed.hostname
+    if parsed.scheme != "https" or not host:
+        raise HTTPException(400, "Нужна ссылка https://")
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise HTTPException(400, f"Не удалось определить адрес хоста: {exc}")
+    for _, _, _, _, sockaddr in infos:
+        ip = ipaddress.ip_address(sockaddr[0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            raise HTTPException(400, "Загрузка с локальных адресов запрещена")
+
+
 @router.post("/admin/app/url")
 def fetch_app(data: AppUrlIn, _: User = Depends(require_admin)) -> dict:
     """Скачать APK по ссылке (например, из сборки Expo: expo.dev/artifacts/eas/….apk)."""
-    if not data.url.startswith("https://"):
-        raise HTTPException(400, "Нужна ссылка https://")
+    _check_public_url(data.url)
     tmp = _tmp()
     try:
         req = urllib.request.Request(data.url, headers={"User-Agent": "SelfMusic"})

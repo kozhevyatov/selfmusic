@@ -302,7 +302,7 @@ class Player {
   private bind(a: HTMLAudioElement, deck: number) {
     const isActive = () => deck === this.active;
     a.addEventListener("play", () => isActive() && this.set({ playing: true }, false));
-    a.addEventListener("pause", () => isActive() && !this.transition && this.set({ playing: false }));
+    a.addEventListener("pause", () => isActive() && this.set({ playing: false }));
     a.addEventListener("waiting", () => isActive() && this.set({ loading: true }, false));
     a.addEventListener("playing", () => {
       if (!isActive()) return;
@@ -382,7 +382,8 @@ class Player {
         break;
       case "ended":
         this.wantPlay = false;
-        this.set({ playing: false });
+        this.playStartedFor = "";
+        this.set({ playing: false, time: 0 });
         break;
       case "sleep-done":
         this.set({ sleep: null });
@@ -536,15 +537,31 @@ class Player {
     if (this.state.repeat === "one") {
       this.audio.currentTime = 0;
       this.startTracking();
-      this.audio.play().catch(() => {});
+      this.set({ time: 0 }, false);
+      this.audio.play().catch(() => this.set({ playing: false, loading: false }, false));
       return;
     }
     const ni = this.nextIndex();
     if (ni !== null) this.load(ni, true);
     else if (this.state.repeat === "all" && this.state.queue.length) {
-      this.deckIndex[this.active] = null; // очередь из одного трека — начать его заново
-      this.load(0, true);
-    } else this.set({ playing: false, time: 0 });
+      if (this.state.queue.length === 1) {
+        this.audio.currentTime = 0;
+        this.startTracking();
+        this.set({ time: 0 }, false);
+        this.audio.play().catch(() => this.set({ playing: false, loading: false }, false));
+      } else {
+        this.load(0, true);
+      }
+    } else {
+      this.wantPlay = false;
+      this.playStartedFor = "";
+      try {
+        this.audio.currentTime = 0;
+      } catch {
+        /* поток без Range */
+      }
+      this.set({ playing: false, time: 0 });
+    }
   }
 
   private startTracking() {
@@ -744,6 +761,7 @@ class Player {
       // в фоне страница «спит» — таймер ведёт приложение
       sendNative("sleep", value === null ? { until: null, endOfTrack: false } : value === "chapter" ? { until: null, endOfTrack: true } : { until: Date.now() + value * 60_000, endOfTrack: false });
     }
+    this.sleepChapter = -2;
     if (value === null) return this.set({ sleep: null });
     if (value === "chapter") return this.set({ sleep: { until: null, endOfChapter: true } });
     this.set({ sleep: { until: Date.now() + value * 60_000, endOfChapter: false } });
@@ -924,11 +942,15 @@ class Player {
       this.deckIndex[this.active] = null;
       this.load(this.state.index, true);
       if (at > 0) this.audio.addEventListener("loadedmetadata", () => this.seek(at), { once: true });
+    } else if (!this.native && this.audio.ended) {
+      // Трек доиграл до конца (например, поток без Range, где сброс currentTime не снял ended)
+      this.deckIndex[this.active] = null;
+      this.load(this.state.index, true);
     } else {
       if (!this.playStartedFor) this.startTracking();
       this.autoRewind();
       this.wantPlay = true;
-      this.audio.play().catch(() => {});
+      this.audio.play().catch(() => this.set({ playing: false, loading: false }, false));
     }
   }
 

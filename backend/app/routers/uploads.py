@@ -147,7 +147,9 @@ def upload_file(
         if allowed <= 0:
             raise HTTPException(413, "Закончилось место для загрузок")
         declared = getattr(file, "size", None) or 0
-        reserve = min(declared or allowed, allowed)
+        # Если размер заранее неизвестен — резервируем буфер 16 МБ, а не весь остаток квоты,
+        # чтобы не блокировать параллельные загрузки того же пользователя.
+        reserve = min(declared or min(16 * MB, allowed), allowed)
         _inflight[user.id] = pending + reserve
     try:
         return _store_upload(db, user, lib, file, original, ext, is_audio, allowed, relative_path, organize, batch)
@@ -244,7 +246,13 @@ def _store_upload(
         track_id = db.scalar(select(Track.id).where(Track.library_id == lib.id, Track.path_hash == path_hash(rel)))
     else:
         # Новая обложка — пересобрать альбомы этой папки
-        albums = list(db.scalars(select(Track.path).where(Track.library_id == lib.id, Track.path.like(f"{os.path.dirname(rel)}/%"))))
+        folder = os.path.dirname(rel)
+        if folder:
+            escaped = folder.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            q = select(Track.path).where(Track.library_id == lib.id, Track.path.like(f"{escaped}/%", escape="\\"))
+        else:
+            q = select(Track.path).where(Track.library_id == lib.id, ~Track.path.contains("/"))
+        albums = list(db.scalars(q))
         if albums:
             indexed = reindex_paths(db, lib, albums[:1])
     return {"path": rel, "size": size, "library_id": lib.id, "track_id": track_id, "indexed": indexed}
@@ -493,9 +501,10 @@ def set_album_cover(
     tracks = album_tracks(db, album.id)
     if not tracks:
         raise HTTPException(404, "Альбом пуст")
-    reason = _edit_reason(db, user, lib, tracks[0])
-    if reason:
-        raise HTTPException(403, reason)
+    for t in tracks:
+        reason = _edit_reason(db, user, lib, t)
+        if reason:
+            raise HTTPException(403, reason)
     data = file.file.read(25 * MB + 1)
     if len(data) > 25 * MB:
         raise HTTPException(413, "Картинка больше 25 МБ")

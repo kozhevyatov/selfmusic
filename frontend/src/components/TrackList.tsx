@@ -56,19 +56,16 @@ const Row = memo(function Row({
   selected,
   onSelect,
 }: RowProps) {
-  const coarse = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   return (
     <div
       role="listitem"
-      onClick={() => (selecting ? onSelect?.(index) : coarse && onPlay(index))}
-      onDoubleClick={() => !selecting && onPlay(index)}
+      onClick={() => (selecting ? onSelect?.(index) : onPlay(index))}
       className={cn(
-        "group grid items-center gap-3 rounded-xl px-2 py-2 select-none sm:gap-4 sm:px-3",
+        "group grid cursor-pointer items-center gap-3 rounded-xl px-2 py-2 select-none sm:gap-4 sm:px-3",
         showAlbum
           ? "grid-cols-[2rem_minmax(0,1fr)_auto] md:grid-cols-[2.5rem_minmax(0,1.4fr)_minmax(0,1fr)_auto]"
           : "grid-cols-[2rem_minmax(0,1fr)_auto] sm:grid-cols-[2.5rem_minmax(0,1fr)_auto]",
         selected ? "bg-accent/12" : active ? "bg-surface-2/80" : "hover:bg-surface-2/60",
-        selecting && "cursor-pointer",
       )}
     >
       <div className="relative flex h-10 items-center justify-center">
@@ -135,17 +132,7 @@ const Row = memo(function Row({
       <div className="min-w-0">
         <div className={cn("truncate text-[15px] font-semibold", active && "text-accent-ink")}>{track.title}</div>
         <div className="truncate text-[13px] text-muted">
-          {track.artist_id ? (
-            <Link
-              to={`/artists/${track.artist_id}`}
-              onClick={(e) => e.stopPropagation()}
-              className="hover:text-fg hover:underline"
-            >
-              {track.artist}
-            </Link>
-          ) : (
-            track.artist
-          )}
+          {track.artist}
           <span className="hidden sm:inline"> · {track.quality}</span>
         </div>
       </div>
@@ -189,7 +176,7 @@ const Row = memo(function Row({
   );
 });
 
-/** Список треков. Двойной клик (или касание на телефоне) — играть список с этого трека. */
+/** Список треков. Клик по строке — играть список с этого трека. */
 export function TrackList({
   tracks,
   showAlbum = false,

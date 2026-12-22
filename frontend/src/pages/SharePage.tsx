@@ -65,7 +65,19 @@ function useSharePlayer(token: string, tracks: PublicTrack[]) {
   useEffect(() => {
     const a = audio.current;
     if (!a) return;
-    const ended = () => index < queue.length - 1 && playAt(index + 1);
+    const ended = () => {
+      if (index < queue.length - 1) {
+        playAt(index + 1);
+      } else {
+        counted.current = null;
+        try {
+          a.currentTime = 0;
+        } catch {
+          /* поток без Range */
+        }
+        setTime(0);
+      }
+    };
     a.addEventListener("ended", ended);
     return () => a.removeEventListener("ended", ended);
   }, [index, queue, playAt]);
@@ -105,6 +117,7 @@ function useSharePlayer(token: string, tracks: PublicTrack[]) {
       const a = audio.current;
       if (!a) return;
       if (index < 0) playAt(0);
+      else if (a.ended) playAt(index);
       else if (a.paused) a.play().catch(() => {});
       else a.pause();
     },

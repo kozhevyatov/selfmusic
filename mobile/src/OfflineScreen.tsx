@@ -36,7 +36,7 @@ export function OfflineScreen({ error, onRetry, onLogout }: { error: string; onR
   useEffect(
     () =>
       player.on((e) => {
-        if (e.type === "status" || e.type === "track") setNow(player.now());
+        if (e.type === "status" || e.type === "track" || e.type === "ended") setNow(player.now());
       }),
     [],
   );

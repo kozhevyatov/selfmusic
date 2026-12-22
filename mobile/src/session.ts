@@ -136,9 +136,10 @@ async function accessToken(force = false): Promise<string | null> {
           body: JSON.stringify({ refresh_token: s.refresh }),
         });
         if (r.status !== 200) return null;
-        access = { token: r.data.access_token, until: Date.now() + 10 * 60_000 };
+        const nextAccess = { token: r.data.access_token as string, until: Date.now() + 10 * 60_000 };
         await updateTokens(r.data.refresh_token, r.data.media_token ?? null);
-        return access.token;
+        access = nextAccess;
+        return nextAccess.token;
       } catch {
         return null; // нет сети — попробуем позже
       } finally {

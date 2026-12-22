@@ -49,6 +49,7 @@ class NativePlayer {
   private repeat: "off" | "all" | "one" = "off";
   private listeners = new Set<Listener>();
   private status = { time: 0, duration: 0, playing: false, buffering: false };
+  private ended = false;
   private lockScreen = false;
   // пока плейлист перестраивается, промежуточные «трек сменился» игнорируем — ждём нужный номер
   private pending: number | null = null;
@@ -161,6 +162,7 @@ class NativePlayer {
   async load(items: Item[], index: number, autoplay: boolean, position: number) {
     const pl = await this.ensure();
     this.saveBook(true);
+    this.ended = false;
     this.items = items;
     this.index = Math.max(0, Math.min(index, items.length - 1));
     this.expect(this.index);
@@ -182,6 +184,7 @@ class NativePlayer {
     const pl = await this.ensure();
     if (!this.items[index]) return;
     this.saveBook(true);
+    this.ended = false;
     this.expect(index);
     if (index !== this.index || (pl.currentIndex ?? this.index) !== index) pl.skipTo(index);
     this.index = index;
@@ -227,6 +230,12 @@ class NativePlayer {
 
   async play() {
     const pl = await this.ensure();
+    const atEnd = this.ended || (this.status.duration > 0 && this.status.time >= this.status.duration - 1);
+    if (atEnd) {
+      this.ended = false;
+      await this.seekSafe(0);
+      this.startTrack();
+    }
     pl.play();
     this.showOnLockScreen();
   }
@@ -244,6 +253,7 @@ class NativePlayer {
     try {
       await this.pl?.seekTo(Math.max(0, position));
       this.status.time = position;
+      if (this.status.duration <= 0 || position < this.status.duration - 1) this.ended = false;
     } catch {
       /* трек ещё не загрузился */
     }
@@ -288,6 +298,7 @@ class NativePlayer {
       /* нет такого метода */
     }
     this.lockScreen = false;
+    this.ended = false;
     this.items = [];
     this.index = 0;
   }
@@ -331,6 +342,7 @@ class NativePlayer {
     }
     if (index === this.index || !this.items[index]) return;
     this.saveBook(true);
+    this.ended = false;
     this.index = index;
     this.status.time = 0;
     this.applyVolume();
@@ -355,13 +367,18 @@ class NativePlayer {
     const playing = Boolean(st.playing ?? pl?.playing);
     const buffering = Boolean(st.isBuffering);
     const wasPlaying = this.status.playing;
+    const wasTime = this.status.time;
     this.status = { time, duration, playing, buffering };
+    // повтор одного трека: индекс не меняется, но позиция откатывается в начало — засчитываем новое прослушивание
+    if (this.repeat === "one" && playing && duration > 10 && wasTime > duration - 5 && time < 3) this.startTrack();
     this.emit({ type: "status", index: this.index, id: it?.id ?? null, time, duration, playing, buffering });
 
     if (st.error) this.emit({ type: "error", message: String(st.error), id: it?.id ?? null });
     // очередь доиграла до конца
-    if (wasPlaying && !playing && this.index === this.items.length - 1 && duration > 0 && time >= duration - 1 && this.repeat === "off")
+    if (wasPlaying && !playing && this.index === this.items.length - 1 && duration > 0 && time >= duration - 1 && this.repeat === "off") {
+      this.ended = true;
       this.emit({ type: "ended" });
+    }
     if (playing) {
       this.maybeScrobble(time, duration);
       this.saveBook(false);
